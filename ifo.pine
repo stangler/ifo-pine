@@ -29,6 +29,9 @@ show_debug = input.bool(true, "デバッグ表示（最終足）", group=G1)
 var string G2 = "寄り付きレンジ"
 show_or    = input.bool(true, "表示する", group=G2)
 or_minutes = input.int(5, "計測時間（分）", minval=1, maxval=60, group=G2)
+or_year    = input.int(2025, "表示対象年", minval=2000, maxval=9999, group=G2)
+or_month   = input.int(1,    "表示対象月", minval=1,    maxval=12,   group=G2)
+or_day     = input.int(1,    "表示対象日", minval=1,    maxval=31,   group=G2)
 
 //═══════════════════════════════════════════════════════
 // 寄り付きレンジ（あなたのロジック維持）
@@ -47,11 +50,17 @@ else if session.ismarket
         or_h := math.max(or_h, high)
         or_l := math.min(or_l, low)
 
-if show_or and session.ismarket and bcount == or_minutes + 1 and not na(or_h)
+is_target_day = year(time) == or_year and month(time) == or_month and dayofmonth(time) == or_day
+
+if show_or and session.ismarket and bcount == or_minutes + 1 and not na(or_h) and is_target_day
     line.new(bar_index - or_minutes, or_h, bar_index + 300, or_h,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
     line.new(bar_index - or_minutes, or_l, bar_index + 300, or_l,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
+    label.new(bar_index - or_minutes, or_h, "OR High " + str.tostring(or_h, format.mintick),
+        style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
+    label.new(bar_index - or_minutes, or_l, "OR Low " + str.tostring(or_l, format.mintick),
+        style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
 
 //═══════════════════════════════════════════════════════
 // TP / SL / Entry 計算・描画
