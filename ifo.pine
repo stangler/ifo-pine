@@ -1,0 +1,132 @@
+//@version=6
+indicator("IFO注文補助インジケーター（Stable v6）", overlay=true, max_lines_count=500, max_labels_count=500)
+
+//═══════════════════════════════════════════════════════
+// 描画オブジェクト
+//═══════════════════════════════════════════════════════
+var line  ln_tp = na
+var line  ln_sl = na
+var line  ln_en = na
+var label lb_tp = na
+var label lb_sl = na
+var label lb_en = na
+var label lb_dbg = na
+
+//═══════════════════════════════════════════════════════
+// パラメータ
+//═══════════════════════════════════════════════════════
+var string G1 = "IFOパラメータ"
+tp_pct = input.float(0.58, "TP (%+)", minval=0.01, step=0.01, group=G1) / 100
+sl_pct = input.float(0.35, "SL (%-)", minval=0.01, step=0.01, group=G1) / 100
+direction = input.string("Long", "方向", options=["Long","Short"], group=G1)
+
+// 重要：input.price の defval は const float 必須 → 0.0 を使う（0=無効）
+entry_in = input.price(0.0, "エントリー価格（0=非表示）", group=G1)
+sl_in    = input.price(0.0, "SL価格（0=非表示）", group=G1)
+
+show_debug = input.bool(true, "デバッグ表示（最終足）", group=G1)
+
+var string G2 = "寄り付きレンジ"
+show_or    = input.bool(true, "表示する", group=G2)
+or_minutes = input.int(5, "計測時間（分）", minval=1, maxval=60, group=G2)
+
+//═══════════════════════════════════════════════════════
+// 寄り付きレンジ（あなたのロジック維持）
+//═══════════════════════════════════════════════════════
+var int   bcount = 0
+var float or_h   = na
+var float or_l   = na
+
+if session.isfirstbar_regular
+    bcount := 1
+    or_h   := high
+    or_l   := low
+else if session.ismarket
+    bcount += 1
+    if bcount <= or_minutes
+        or_h := math.max(or_h, high)
+        or_l := math.min(or_l, low)
+
+if show_or and session.ismarket and bcount == or_minutes + 1 and not na(or_h)
+    line.new(bar_index - or_minutes, or_h, bar_index + 300, or_h,
+        color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
+    line.new(bar_index - or_minutes, or_l, bar_index + 300, or_l,
+        color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
+
+//═══════════════════════════════════════════════════════
+// TP / SL / Entry 計算・描画
+//═══════════════════════════════════════════════════════
+is_long = direction == "Long"
+round_tick(x) => math.round_to_mintick(x)
+
+if barstate.islast
+    // 0=無効（naではなく0なので、>0 判定でモード決定）
+    float entry_px_in = entry_in
+    float sl_px_in    = sl_in
+
+    bool use_entry_mode = entry_px_in > 0
+    bool use_sl_mode    = (sl_px_in > 0) and not use_entry_mode
+
+    float en_px_calc = na
+    float sl_px_calc = na
+    float tp_px_calc = na
+    float rrr        = tp_pct / sl_pct
+
+    if use_entry_mode
+        en_px_calc := round_tick(entry_px_in)
+        sl_px_calc := round_tick(is_long ? en_px_calc * (1 - sl_pct) : en_px_calc * (1 + sl_pct))
+        tp_px_calc := round_tick(is_long ? en_px_calc * (1 + tp_pct) : en_px_calc * (1 - tp_pct))
+
+    else if use_sl_mode
+        sl_px_calc := round_tick(sl_px_in)
+        if is_long
+            en_px_calc := round_tick(sl_px_calc / (1 - sl_pct))
+            tp_px_calc := round_tick(en_px_calc * (1 + tp_pct))
+        else
+            en_px_calc := round_tick(sl_px_calc / (1 + sl_pct))
+            tp_px_calc := round_tick(en_px_calc * (1 - tp_pct))
+
+    // 両方無効なら削除
+    if not use_entry_mode and not use_sl_mode
+        line.delete(ln_tp), line.delete(ln_sl), line.delete(ln_en)
+        label.delete(lb_tp), label.delete(lb_sl), label.delete(lb_en)
+        ln_tp := na, ln_sl := na, ln_en := na
+        lb_tp := na, lb_sl := na, lb_en := na
+    else
+        // 二重描画防止
+        line.delete(ln_tp), line.delete(ln_sl), line.delete(ln_en)
+        label.delete(lb_tp), label.delete(lb_sl), label.delete(lb_en)
+
+        ln_tp := line.new(bar_index - 30, tp_px_calc, bar_index + 60, tp_px_calc, color=color.teal, width=2)
+        ln_sl := line.new(bar_index - 30, sl_px_calc, bar_index + 60, sl_px_calc, color=color.red, width=2)
+        ln_en := line.new(bar_index - 30, en_px_calc, bar_index + 60, en_px_calc,
+            color=color.rgb(128,128,128,50), width=1, style=line.style_dotted)
+
+        lb_tp := label.new(bar_index + 62, tp_px_calc,
+            "TP " + str.tostring(tp_px_calc, format.mintick),
+            style=label.style_label_left, color=color.teal, textcolor=color.white)
+
+        lb_sl := label.new(bar_index + 62, sl_px_calc,
+            "SL " + str.tostring(sl_px_calc, format.mintick),
+            style=label.style_label_left, color=color.red, textcolor=color.white)
+
+        lb_en := label.new(bar_index + 62, en_px_calc,
+            "Entry " + str.tostring(en_px_calc, format.mintick) +
+            " [" + direction + "] RRR " + str.tostring(math.round(rrr, 2)),
+            style=label.style_label_left, color=color.rgb(0,0,0,20), textcolor=color.white)
+
+    // デバッグ（最終足のみ・1個に固定）
+    if show_debug
+        label.delete(lb_dbg)
+        string dbg = str.format(
+            "entry_in={0}\nsl_in={1}\nuse_entry_mode={2}\nuse_sl_mode={3}\nen_px={4}\nsl_px={5}\ntp_px={6}",
+            str.tostring(entry_px_in),
+            str.tostring(sl_px_in),
+            str.tostring(use_entry_mode),
+            str.tostring(use_sl_mode),
+            str.tostring(en_px_calc),
+            str.tostring(sl_px_calc),
+            str.tostring(tp_px_calc)
+        )
+        lb_dbg := label.new(bar_index, high, dbg,
+            style=label.style_label_left, color=color.yellow, textcolor=color.black)
