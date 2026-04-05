@@ -33,43 +33,63 @@ or_month   = input.int(1,    "表示対象月", minval=1,    maxval=12,   group=
 or_day     = input.int(1,    "表示対象日", minval=1,    maxval=31,   group=G2)
 
 //═══════════════════════════════════════════════════════
-// 寄り付きレンジ（時間ベース：1分足・5分足対応）
+// 寄り付きレンジ（1分足で正確に計測）
 //═══════════════════════════════════════════════════════
-var int   or_open_time  = na
-var int   or_start_bar  = na
-var float or_h          = na
-var float or_l          = na
-var bool  or_drawn      = false  // ▼ 追加：1セッション1回だけ描画するフラグ
+
+// 1分足コンテキストでOR高値を計算
+_calc_or_h() =>
+    var float _open_time = na
+    var float _h = na
+    if session.isfirstbar_regular
+        _open_time := time
+        _h := high
+    else if session.ismarket and not na(_open_time)
+        if int((time - _open_time) / 60000) < or_minutes
+            _h := math.max(_h, high)
+    _h
+
+// 1分足コンテキストでOR安値を計算
+_calc_or_l() =>
+    var float _open_time = na
+    var float _l = na
+    if session.isfirstbar_regular
+        _open_time := time
+        _l := low
+    else if session.ismarket and not na(_open_time)
+        if int((time - _open_time) / 60000) < or_minutes
+            _l := math.min(_l, low)
+    _l
+
+// チャート足に依存せず、常に1分足データから計測したOR値
+or_h_1m = request.security(syminfo.tickerid, "1", _calc_or_h())
+or_l_1m = request.security(syminfo.tickerid, "1", _calc_or_l())
+
+// 描画トリガーはチャート足の経過時間で管理
+var int  or_start_bar = na
+var bool or_drawn     = false
+var int  or_open_time = na
 
 if session.isfirstbar_regular
     or_open_time := time
     or_start_bar := bar_index
-    or_h := high
-    or_l := low
-    or_drawn := false  // ▼ 追加：セッション開始時にリセット
-else if session.ismarket and not na(or_open_time)
-    int elapsed = int((time - or_open_time) / 60000)
-    if elapsed < or_minutes
-        or_h := math.max(or_h, high)
-        or_l := math.min(or_l, low)
+    or_drawn := false
 
 is_target_day = year(time) == or_year and month(time) == or_month and dayofmonth(time) == or_day
 
 int elapsed_cur = na(or_open_time) ? na : int((time - or_open_time) / 60000)
 
-// ▼ 変更：== → >= に変更し、or_drawn フラグで1回だけ描画
-if show_or and session.ismarket and not na(elapsed_cur) and elapsed_cur >= or_minutes and not na(or_h) and is_target_day and not or_drawn
+if show_or and session.ismarket and not na(elapsed_cur) and elapsed_cur >= or_minutes and not na(or_h_1m) and not na(or_l_1m) and is_target_day and not or_drawn
     or_drawn := true
-    line.new(or_start_bar, or_h, bar_index + 300, or_h,
+    line.new(or_start_bar, or_h_1m, bar_index + 300, or_h_1m,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
-    line.new(or_start_bar, or_l, bar_index + 300, or_l,
+    line.new(or_start_bar, or_l_1m, bar_index + 300, or_l_1m,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
-    label.new(or_start_bar, or_h, "OR High " + str.tostring(or_h, format.mintick),
+    label.new(or_start_bar, or_h_1m, "OR High " + str.tostring(or_h_1m, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
-    label.new(or_start_bar, or_l, "OR Low "  + str.tostring(or_l, format.mintick),
+    label.new(or_start_bar, or_l_1m, "OR Low "  + str.tostring(or_l_1m, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
-    label.new(or_start_bar, (or_h + or_l) / 2,
-        "OR幅 " + str.tostring(math.round_to_mintick(or_h - or_l), format.mintick),
+    label.new(or_start_bar, (or_h_1m + or_l_1m) / 2,
+        "OR幅 " + str.tostring(math.round_to_mintick(or_h_1m - or_l_1m), format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,60), textcolor=color.white)
 
 //═══════════════════════════════════════════════════════
