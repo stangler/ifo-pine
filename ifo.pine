@@ -34,32 +34,36 @@ or_month   = input.int(1,    "表示対象月", minval=1,    maxval=12,   group=
 or_day     = input.int(1,    "表示対象日", minval=1,    maxval=31,   group=G2)
 
 //═══════════════════════════════════════════════════════
-// 寄り付きレンジ（あなたのロジック維持）
+// 寄り付きレンジ（時間ベース：1分足・5分足対応）
 //═══════════════════════════════════════════════════════
-var int   bcount = 0
-var float or_h   = na
-var float or_l   = na
+var int   or_open_time  = na  // セッション開始時刻（ミリ秒）
+var int   or_start_bar  = na  // セッション開始バーのインデックス
+var float or_h          = na
+var float or_l          = na
 
 if session.isfirstbar_regular
-    bcount := 1
-    or_h   := high
-    or_l   := low
-else if session.ismarket
-    bcount += 1
-    if bcount <= or_minutes
+    or_open_time := time
+    or_start_bar := bar_index
+    or_h := high
+    or_l := low
+else if session.ismarket and not na(or_open_time)
+    int elapsed = int((time - or_open_time) / 60000)
+    if elapsed < or_minutes
         or_h := math.max(or_h, high)
         or_l := math.min(or_l, low)
 
 is_target_day = year(time) == or_year and month(time) == or_month and dayofmonth(time) == or_day
 
-if show_or and session.ismarket and bcount == or_minutes + 1 and not na(or_h) and is_target_day
-    line.new(bar_index - or_minutes, or_h, bar_index + 300, or_h,
+int elapsed_cur = na(or_open_time) ? na : int((time - or_open_time) / 60000)
+
+if show_or and session.ismarket and elapsed_cur == or_minutes and not na(or_h) and is_target_day
+    line.new(or_start_bar, or_h, bar_index + 300, or_h,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
-    line.new(bar_index - or_minutes, or_l, bar_index + 300, or_l,
+    line.new(or_start_bar, or_l, bar_index + 300, or_l,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
-    label.new(bar_index - or_minutes, or_h, "OR High " + str.tostring(or_h, format.mintick),
+    label.new(or_start_bar, or_h, "OR High " + str.tostring(or_h, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
-    label.new(bar_index - or_minutes, or_l, "OR Low " + str.tostring(or_l, format.mintick),
+    label.new(or_start_bar, or_l, "OR Low " + str.tostring(or_l, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
 
 //═══════════════════════════════════════════════════════
