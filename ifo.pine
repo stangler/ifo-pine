@@ -20,7 +20,6 @@ tp_pct = input.float(0.58, "TP (%+)", minval=0.01, step=0.01, group=G1) / 100
 sl_pct = input.float(0.35, "SL (%-)", minval=0.01, step=0.01, group=G1) / 100
 direction = input.string("Long", "方向", options=["Long","Short"], group=G1)
 
-// 重要：input.price の defval は const float 必須 → 0.0 を使う（0=無効）
 entry_in = input.price(0.0, "エントリー価格（0=非表示）", group=G1)
 sl_in    = input.price(0.0, "SL価格（0=非表示）", group=G1)
 
@@ -36,16 +35,18 @@ or_day     = input.int(1,    "表示対象日", minval=1,    maxval=31,   group=
 //═══════════════════════════════════════════════════════
 // 寄り付きレンジ（時間ベース：1分足・5分足対応）
 //═══════════════════════════════════════════════════════
-var int   or_open_time  = na  // セッション開始時刻（ミリ秒）
-var int   or_start_bar  = na  // セッション開始バーのインデックス
+var int   or_open_time  = na
+var int   or_start_bar  = na
 var float or_h          = na
 var float or_l          = na
+var bool  or_drawn      = false  // ▼ 追加：1セッション1回だけ描画するフラグ
 
 if session.isfirstbar_regular
     or_open_time := time
     or_start_bar := bar_index
     or_h := high
     or_l := low
+    or_drawn := false  // ▼ 追加：セッション開始時にリセット
 else if session.ismarket and not na(or_open_time)
     int elapsed = int((time - or_open_time) / 60000)
     if elapsed < or_minutes
@@ -56,15 +57,20 @@ is_target_day = year(time) == or_year and month(time) == or_month and dayofmonth
 
 int elapsed_cur = na(or_open_time) ? na : int((time - or_open_time) / 60000)
 
-if show_or and session.ismarket and elapsed_cur == or_minutes and not na(or_h) and is_target_day
+// ▼ 変更：== → >= に変更し、or_drawn フラグで1回だけ描画
+if show_or and session.ismarket and not na(elapsed_cur) and elapsed_cur >= or_minutes and not na(or_h) and is_target_day and not or_drawn
+    or_drawn := true
     line.new(or_start_bar, or_h, bar_index + 300, or_h,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
     line.new(or_start_bar, or_l, bar_index + 300, or_l,
         color=color.rgb(255,165,0,20), width=1, style=line.style_dashed)
     label.new(or_start_bar, or_h, "OR High " + str.tostring(or_h, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
-    label.new(or_start_bar, or_l, "OR Low " + str.tostring(or_l, format.mintick),
+    label.new(or_start_bar, or_l, "OR Low "  + str.tostring(or_l, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
+    label.new(or_start_bar, (or_h + or_l) / 2,
+        "OR幅 " + str.tostring(math.round_to_mintick(or_h - or_l), format.mintick),
+        style=label.style_label_right, color=color.rgb(255,165,0,60), textcolor=color.white)
 
 //═══════════════════════════════════════════════════════
 // TP / SL / Entry 計算・描画
@@ -73,7 +79,6 @@ is_long = direction == "Long"
 round_tick(x) => math.round_to_mintick(x)
 
 if barstate.islast
-    // 0=無効（naではなく0なので、>0 判定でモード決定）
     float entry_px_in = entry_in
     float sl_px_in    = sl_in
 
@@ -99,14 +104,12 @@ if barstate.islast
             en_px_calc := round_tick(sl_px_calc / (1 + sl_pct))
             tp_px_calc := round_tick(en_px_calc * (1 - tp_pct))
 
-    // 両方無効なら削除
     if not use_entry_mode and not use_sl_mode
         line.delete(ln_tp), line.delete(ln_sl), line.delete(ln_en)
         label.delete(lb_tp), label.delete(lb_sl), label.delete(lb_en)
         ln_tp := na, ln_sl := na, ln_en := na
         lb_tp := na, lb_sl := na, lb_en := na
     else
-        // 二重描画防止
         line.delete(ln_tp), line.delete(ln_sl), line.delete(ln_en)
         label.delete(lb_tp), label.delete(lb_sl), label.delete(lb_en)
 
@@ -128,7 +131,6 @@ if barstate.islast
             " [" + direction + "] RRR " + str.tostring(math.round(rrr, 2)),
             style=label.style_label_left, color=color.rgb(0,0,0,20), textcolor=color.white)
 
-    // デバッグ（最終足のみ・1個に固定）
     if show_debug
         label.delete(lb_dbg)
         string dbg = str.format(
