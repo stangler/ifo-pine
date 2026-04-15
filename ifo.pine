@@ -36,7 +36,6 @@ or_day     = input.int(1,    "表示対象日", minval=1,    maxval=31,   group=
 // 寄り付きレンジ（1分足で正確に計測）
 //═══════════════════════════════════════════════════════
 
-// 1分足コンテキストでOR高値を計算
 _calc_or_h() =>
     var float _open_time = na
     var float _h = na
@@ -48,7 +47,6 @@ _calc_or_h() =>
             _h := math.max(_h, high)
     _h
 
-// 1分足コンテキストでOR安値を計算
 _calc_or_l() =>
     var float _open_time = na
     var float _l = na
@@ -60,11 +58,9 @@ _calc_or_l() =>
             _l := math.min(_l, low)
     _l
 
-// チャート足に依存せず、常に1分足データから計測したOR値
 or_h_1m = request.security(syminfo.tickerid, "1", _calc_or_h())
 or_l_1m = request.security(syminfo.tickerid, "1", _calc_or_l())
 
-// 描画トリガーはチャート足の経過時間で管理
 var int  or_start_bar = na
 var bool or_drawn     = false
 var int  or_open_time = na
@@ -88,8 +84,14 @@ if show_or and session.ismarket and not na(elapsed_cur) and elapsed_cur >= or_mi
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
     label.new(or_start_bar, or_l_1m, "OR Low "  + str.tostring(or_l_1m, format.mintick),
         style=label.style_label_right, color=color.rgb(255,165,0,20), textcolor=color.white)
+
+    // 変更点: OR幅ラベルに金額とパーセントを表示する（最小変更）
+    float or_range = or_h_1m - or_l_1m
+    string or_range_str = str.tostring(math.round_to_mintick(or_range), format.mintick)
+    float or_pct = not na(or_l_1m) and or_l_1m != 0 ? (or_range / or_l_1m) * 100 : na
+    string or_pct_str = not na(or_pct) ? str.tostring(math.round(or_pct, 2)) + "%" : "n/a"
     label.new(or_start_bar, (or_h_1m + or_l_1m) / 2,
-        "OR幅 " + str.tostring(math.round_to_mintick(or_h_1m - or_l_1m), format.mintick),
+        "OR幅 " + or_range_str + " (" + or_pct_str + ")",
         style=label.style_label_right, color=color.rgb(255,165,0,60), textcolor=color.white)
 
 //═══════════════════════════════════════════════════════
